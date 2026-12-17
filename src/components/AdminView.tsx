@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   MenuItem, 
   Order, 
@@ -9,10 +9,22 @@ import {
 import { saveMenuItem, deleteMenuItem, toggleMenuAvailability, DuplicateGroup, updateExistingMenusWithAuthenticImages } from '../lib/menuService';
 import { addExpense, markExpensePaid, deleteExpense } from '../lib/expenseService';
 import { deleteOrder, updateOrderStatus } from '../lib/orderService';
+import { subscribeExpenseCategories, DEFAULT_EXPENSE_CATEGORY_LIST } from '../lib/categoryService';
+import {
+  DISH_IMAGE_OPTIONS,
+  DEFAULT_FALLBACK_DISH_IMAGE,
+  getPresetKeyForDishName,
+  resolveMenuImage
+} from '../lib/dishImages';
 import { DeduplicatePanel } from './DeduplicatePanel';
 import { TableQrModal } from './TableQrModal';
 import { ExpenseManagementView } from './ExpenseManagementView';
-import { PRESET_EXPENSE_CATEGORIES, guessCategoryFromTitle } from '../lib/expenseAnalysisService';
+import { ExpenseCategoryManagerModal } from './ExpenseCategoryManagerModal';
+import { 
+  PRESET_INCOME_CATEGORIES, 
+  guessCategoryFromTitle, 
+  guessIncomeCategoryFromTitle 
+} from '../lib/expenseAnalysisService';
 import { 
   Chart as ChartJS, 
   CategoryScale, 
@@ -53,7 +65,8 @@ import {
   QrCode,
   PieChart,
   ShoppingBag,
-  Lightbulb
+  Lightbulb,
+  SlidersHorizontal
 } from 'lucide-react';
 
 ChartJS.register(
@@ -108,12 +121,31 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [menuFormImage, setMenuFormImage] = useState('');
   const [menuFormError, setMenuFormError] = useState<string | null>(null);
 
-  // Expense Form State
+  // Custom Expense Categories State (synced with Firestore & localStorage)
+  const [expenseCategories, setExpenseCategories] = useState<string[]>(DEFAULT_EXPENSE_CATEGORY_LIST);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+
+  // Cashflow (Income / Expense) Form State
+  const [entryType, setEntryType] = useState<'expense' | 'income'>('expense');
   const [expTitle, setExpTitle] = useState('');
   const [expAmount, setExpAmount] = useState<number | ''>('');
-  const [expCategory, setExpCategory] = useState('ทั่วไป');
+  const [expCategory, setExpCategory] = useState<string>(DEFAULT_EXPENSE_CATEGORY_LIST[0]);
   const [expStatus, setExpStatus] = useState<'paid' | 'pending'>('paid');
+  const [cashflowFilter, setCashflowFilter] = useState<'all' | 'income' | 'expense'>('all');
   const [isAddingExp, setIsAddingExp] = useState(false);
+
+  useEffect(() => {
+    const unsub = subscribeExpenseCategories((cats) => {
+      setExpenseCategories(cats);
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    if (entryType === 'expense' && expenseCategories.length > 0 && !expenseCategories.includes(expCategory)) {
+      setExpCategory(expenseCategories[0]);
+    }
+  }, [expenseCategories, entryType, expCategory]);
 
   // Time boundary calculation
   const { filteredOrders, filteredExpenses, stats } = useMemo(() => {
@@ -136,7 +168,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
     const fOrders = orders.filter(o => isMatchFilter(o.timeMs));
     const fExpenses = expenses.filter(e => isMatchFilter(e.timeMs));
 
-    let totalIncome = 0;
+    let salesIncome = 0;
+    let extraIncome = 0;
     let totalFoodCost = 0;
     let totalExpenses = 0;
     let pendingExpenses = 0;
@@ -144,7 +177,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
     fOrders.forEach(order => {
       if (order.status !== 'cancelled') {
-        totalIncome += order.total;
+        salesIncome += order.total;
         totalFoodCost += order.totalCost || 0;
         order.items.forEach(item => {
           if (!itemSalesMap[item.name]) {
@@ -157,11 +190,17 @@ export const AdminView: React.FC<AdminViewProps> = ({
     });
 
     fExpenses.forEach(exp => {
-      totalExpenses += exp.amount;
-      if (exp.status === 'pending') pendingExpenses += exp.amount;
+      if (exp.type === 'income') {
+        extraIncome += exp.amount;
+      } else {
+        totalExpenses += exp.amount;
+        if (exp.status === 'pending') pendingExpenses += exp.amount;
+      }
     });
 
-    const grossProfit = totalIncome - totalFoodCost;
+    const totalIncome = salesIncome + extraIncome;
+    const grossProfit = salesIncome - totalFoodCost;
+    const operatingProfit = salesIncome - totalExpenses;
     const netProfit = totalIncome - totalExpenses;
 
     const topSellers = Object.keys(itemSalesMap)
@@ -173,11 +212,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
       filteredOrders: fOrders,
       filteredExpenses: fExpenses,
       stats: {
+        salesIncome,
+        extraIncome,
         totalIncome,
         totalFoodCost,
         totalExpenses,
         pendingExpenses,
         grossProfit,
+        operatingProfit,
         netProfit,
         topSellers
       }
@@ -190,15 +232,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
       return {
         type: 'bar' as const,
         data: {
-          labels: ['ยอดขายรวม', 'ต้นทุนอาหาร', 'ค่าใช้จ่ายทั่วไป', 'กำไรสุทธิ'],
+          labels: ['ยอดขายหน้าร้าน', 'รายรับอื่น/ตั้งต้น', 'ต้นทุนอาหาร', 'รายจ่ายทั่วไป', 'ยอดคงเหลือสุทธิ'],
           datasets: [{
             label: 'จำนวนเงิน (บาท)',
-            data: [stats.totalIncome, stats.totalFoodCost, stats.totalExpenses, stats.netProfit],
+            data: [stats.salesIncome, stats.extraIncome, stats.totalFoodCost, stats.totalExpenses, stats.netProfit],
             backgroundColor: [
               'rgba(59, 130, 246, 0.85)',
+              'rgba(16, 185, 129, 0.85)',
               'rgba(249, 115, 22, 0.85)',
               'rgba(239, 68, 68, 0.85)',
-              stats.netProfit >= 0 ? 'rgba(16, 185, 129, 0.85)' : 'rgba(239, 68, 68, 0.85)'
+              stats.netProfit >= 0 ? 'rgba(15, 23, 42, 0.9)' : 'rgba(225, 29, 72, 0.85)'
             ],
             borderRadius: 8
           }]
@@ -244,7 +287,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
     setMenuFormCategory(menu.category);
     setMenuFormPrice(menu.price);
     setMenuFormCost(menu.cost);
-    setMenuFormImage(menu.image);
+    // Preserve clean preset key when editing a menu with a bundled authentic dish photo
+    const matchedPreset = DISH_IMAGE_OPTIONS.find(opt => opt.src === menu.image);
+    setMenuFormImage(matchedPreset ? matchedPreset.key : menu.image);
     setMenuFormError(null);
     setIsMenuModalOpen(true);
   };
@@ -254,12 +299,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
     if (!menuFormName.trim() || menuFormPrice === '' || menuFormCost === '') return;
 
     setMenuFormError(null);
+    const trimmedName = menuFormName.trim();
     const res = await saveMenuItem({
-      name: menuFormName.trim(),
+      name: trimmedName,
       category: menuFormCategory.trim() || 'ทั่วไป',
       price: Number(menuFormPrice),
       cost: Number(menuFormCost),
-      image: menuFormImage.trim() || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80',
+      image: menuFormImage.trim() || getPresetKeyForDishName(trimmedName),
       available: editingMenu ? editingMenu.available : true
     }, editingMenu?.id);
 
@@ -294,29 +340,63 @@ export const AdminView: React.FC<AdminViewProps> = ({
       setTimeout(() => setImageSyncMessage(null), 4500);
     } catch (err) {
       console.error(err);
-      alert('เกิดข้อผิดพลาดในการอัปเดตรูปภาพ');
+      setImageSyncMessage('เกิดข้อผิดพลาดในการอัปเดตรูปภาพ กรุณาลองใหม่อีกครั้ง');
+      setTimeout(() => setImageSyncMessage(null), 4500);
     } finally {
       setIsSyncingImages(false);
     }
   };
 
-  // Expense Submission
+  // Switch between Income and Expense mode
+  const handleSwitchEntryType = (nextType: 'expense' | 'income') => {
+    setEntryType(nextType);
+    setExpCategory(
+      nextType === 'income'
+        ? PRESET_INCOME_CATEGORIES[0]
+        : (expenseCategories[0] || DEFAULT_EXPENSE_CATEGORY_LIST[0])
+    );
+  };
+
+  const handleCashflowTitleChange = (val: string) => {
+    setExpTitle(val);
+    if (val.trim().length >= 2) {
+      if (entryType === 'income') {
+        setExpCategory(guessIncomeCategoryFromTitle(val));
+      } else {
+        const guessed = guessCategoryFromTitle(val);
+        if (guessed !== 'เบ็ดเตล็ด/ทั่วไป' && expenseCategories.includes(guessed)) {
+          setExpCategory(guessed);
+        }
+      }
+    }
+  };
+
+  // Income / Expense Submission
   const handleAddExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!expTitle.trim() || expAmount === '') return;
+    if (!expTitle.trim() || expAmount === '' || Number(expAmount) <= 0) return;
 
     setIsAddingExp(true);
     try {
-      const finalCat = expCategory || guessCategoryFromTitle(expTitle);
+      const finalCat =
+        expCategory ||
+        (entryType === 'income'
+          ? guessIncomeCategoryFromTitle(expTitle)
+          : guessCategoryFromTitle(expTitle));
       await addExpense({
         title: expTitle.trim(),
         amount: Number(expAmount),
+        type: entryType,
         category: finalCat,
-        status: expStatus
+        status: entryType === 'income' ? 'paid' : expStatus
       });
       setExpTitle('');
       setExpAmount('');
-      setExpCategory(PRESET_EXPENSE_CATEGORIES[0]);
+      setExpCategory(
+        entryType === 'income'
+          ? PRESET_INCOME_CATEGORIES[0]
+          : (expenseCategories[0] || DEFAULT_EXPENSE_CATEGORY_LIST[0])
+      );
     } catch (err) {
       console.error(err);
     } finally {
@@ -463,10 +543,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
               {/* 4 Stat KPI Cards */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
                 
-                {/* 1. Total Sales */}
+                {/* 1. Total Income (Sales + Extra Income) */}
                 <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs relative overflow-hidden">
                   <div className="flex justify-between items-start">
-                    <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">ยอดขายรวม (Sales)</span>
+                    <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">รายรับรวม (Total In)</span>
                     <span className="p-2 rounded-xl bg-blue-50 text-blue-600">
                       <DollarSign className="w-4 h-4" />
                     </span>
@@ -475,7 +555,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     <div className="text-2xl sm:text-3xl font-black text-blue-600">
                       {stats.totalIncome.toLocaleString()} <span className="text-xs font-normal text-slate-400">฿</span>
                     </div>
-                    <span className="text-[11px] text-slate-400 font-medium">คำนวณจากออเดอร์ที่ยืนยัน</span>
+                    <div className="text-[11px] text-slate-500 font-medium flex flex-wrap items-center gap-x-2 mt-0.5">
+                      <span>ขาย: {stats.salesIncome.toLocaleString()} ฿</span>
+                      {stats.extraIncome > 0 && (
+                        <span className="text-emerald-600 font-bold">• อื่นๆ/ตั้งต้น: +{stats.extraIncome.toLocaleString()} ฿</span>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -515,10 +600,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   </div>
                 </div>
 
-                {/* 4. Net Profit */}
+                {/* 4. Net Profit / Cash Balance */}
                 <div className="bg-slate-900 text-white p-5 rounded-3xl border border-slate-800 shadow-lg relative overflow-hidden">
                   <div className="flex justify-between items-start">
-                    <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">กำไรสุทธิ (Net Profit)</span>
+                    <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                      {stats.extraIncome > 0 ? 'คงเหลือสุทธิ (Net Balance)' : 'กำไรสุทธิ (Net Profit)'}
+                    </span>
                     <span className="p-2 rounded-xl bg-slate-800 text-emerald-400">
                       <TrendingUp className="w-4 h-4" />
                     </span>
@@ -527,7 +614,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                     <div className={`text-2xl sm:text-3xl font-black ${stats.netProfit >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                       {stats.netProfit.toLocaleString()} <span className="text-xs font-normal opacity-50">฿</span>
                     </div>
-                    <span className="text-[11px] text-slate-400 font-medium">ยอดขาย หัก ค่าใช้จ่ายทั้งหมด</span>
+                    <span className="text-[11px] text-slate-400 font-medium">
+                      {stats.extraIncome > 0
+                        ? `กำไรจากการขายจริง: ${stats.operatingProfit.toLocaleString()} ฿`
+                        : 'ยอดขาย หัก ค่าใช้จ่ายทั้งหมด'}
+                    </span>
                   </div>
                 </div>
 
@@ -607,34 +698,76 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
               </div>
 
-              {/* Expense Management Section */}
+              {/* Cashflow (Income & Expense) Management Section */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 
-                {/* Add Expense Form */}
+                {/* Add Income / Expense Form */}
                 <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs">
-                  <h4 className="font-bold text-base text-slate-900 mb-4 flex items-center gap-2">
-                    <TrendingDown className="w-4 h-4 text-rose-500" />
-                    <span>บันทึกรายจ่ายใหม่</span>
-                  </h4>
+                  <div className="flex items-center justify-between mb-3">
+                    <h4 className="font-bold text-base text-slate-900 flex items-center gap-2">
+                      {entryType === 'income' ? (
+                        <TrendingUp className="w-4 h-4 text-emerald-500" />
+                      ) : (
+                        <TrendingDown className="w-4 h-4 text-rose-500" />
+                      )}
+                      <span>บันทึกรายรับ / รายจ่าย</span>
+                    </h4>
+                  </div>
+
+                  {/* Type Toggle */}
+                  <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl mb-4">
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchEntryType('income')}
+                      className={`py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                        entryType === 'income'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <TrendingUp className="w-3.5 h-3.5" />
+                      <span>รายรับ (+)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchEntryType('expense')}
+                      className={`py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                        entryType === 'expense'
+                          ? 'bg-rose-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <TrendingDown className="w-3.5 h-3.5" />
+                      <span>รายจ่าย (-)</span>
+                    </button>
+                  </div>
+
                   <form onSubmit={handleAddExpense} className="space-y-3">
                     <div>
-                      <label className="block text-xs font-bold text-slate-500 mb-1">รายการจ่าย</label>
+                      <label className="block text-xs font-bold text-slate-500 mb-1">
+                        {entryType === 'income' ? 'รายการรายรับ' : 'รายการจ่าย'}
+                      </label>
                       <input
                         type="text"
-                        placeholder="เช่น ค่าไฟ, ค่าเช่าที่, ค่าถุงพลาสติก"
+                        placeholder={
+                          entryType === 'income'
+                            ? 'เช่น เงินตั้งต้นเดือน, เงินลงทุนเพิ่ม, เงินทอนเปิดร้าน'
+                            : 'เช่น ค่าไฟ, ค่าเช่าที่, ซื้อหมู/กุ้ง, ค่าถุงพลาสติก'
+                        }
                         value={expTitle}
-                        onChange={(e) => setExpTitle(e.target.value)}
+                        onChange={(e) => handleCashflowTitleChange(e.target.value)}
                         className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500"
                         required
                       />
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className={`grid ${entryType === 'income' ? 'grid-cols-2' : 'grid-cols-3'} gap-2`}>
                       <div>
                         <label className="block text-xs font-bold text-slate-500 mb-1">จำนวนเงิน (฿)</label>
                         <input
                           type="number"
                           placeholder="0"
+                          min="1"
                           value={expAmount}
                           onChange={(e) => setExpAmount(e.target.value === '' ? '' : Number(e.target.value))}
                           className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500 font-bold"
@@ -643,47 +776,93 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       </div>
 
                       <div>
-                        <label className="block text-xs font-bold text-slate-500 mb-1">หมวดหมู่</label>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-xs font-bold text-slate-500">หมวดหมู่</label>
+                          {entryType === 'expense' && (
+                            <button
+                              type="button"
+                              onClick={() => setIsCategoryModalOpen(true)}
+                              className="text-[10px] font-bold text-orange-600 hover:underline cursor-pointer"
+                            >
+                              + / ลบ
+                            </button>
+                          )}
+                        </div>
                         <select
                           value={expCategory}
                           onChange={(e) => setExpCategory(e.target.value)}
                           className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500 font-semibold"
                         >
-                          {PRESET_EXPENSE_CATEGORIES.map(c => (
+                          {(entryType === 'income' ? PRESET_INCOME_CATEGORIES : expenseCategories).map(c => (
                             <option key={c} value={c}>{c}</option>
                           ))}
                         </select>
                       </div>
 
-                      <div>
-                        <label className="block text-xs font-bold text-slate-500 mb-1">สถานะ</label>
-                        <select
-                          value={expStatus}
-                          onChange={(e) => setExpStatus(e.target.value as any)}
-                          className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500 font-semibold"
-                        >
-                          <option value="paid">จ่ายแล้ว</option>
-                          <option value="pending">ค้างชำระ</option>
-                        </select>
-                      </div>
+                      {entryType === 'expense' && (
+                        <div>
+                          <label className="block text-xs font-bold text-slate-500 mb-1">สถานะ</label>
+                          <select
+                            value={expStatus}
+                            onChange={(e) => setExpStatus(e.target.value as any)}
+                            className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500 font-semibold"
+                          >
+                            <option value="paid">จ่ายแล้ว</option>
+                            <option value="pending">ค้างชำระ</option>
+                          </select>
+                        </div>
+                      )}
                     </div>
 
                     <button
                       type="submit"
                       disabled={isAddingExp}
-                      className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition shadow-xs"
+                      className={`w-full py-2.5 text-white font-bold text-xs rounded-xl transition shadow-xs cursor-pointer disabled:opacity-50 ${
+                        entryType === 'income'
+                          ? 'bg-emerald-600 hover:bg-emerald-700'
+                          : 'bg-slate-900 hover:bg-slate-800'
+                      }`}
                     >
-                      {isAddingExp ? 'กำลังบันทึก...' : 'บันทึกรายจ่าย'}
+                      {isAddingExp
+                        ? 'กำลังบันทึก...'
+                        : entryType === 'income'
+                          ? '+ บันทึกรายรับ (เงินตั้งต้น/ลงทุน)'
+                          : '- บันทึกรายจ่าย'}
                     </button>
                   </form>
                 </div>
 
-                {/* Expense List */}
+                {/* Cashflow History List */}
                 <div className="lg:col-span-2 bg-white p-6 rounded-3xl border border-slate-200 shadow-xs">
-                  <div className="flex justify-between items-center mb-4">
+                  <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
                     <div>
-                      <h4 className="font-bold text-base text-slate-900">ประวัติรายการรายจ่าย</h4>
-                      <span className="text-xs text-slate-500">{filteredExpenses.length} รายการ</span>
+                      <h4 className="font-bold text-base text-slate-900">ประวัติรายการรายรับ-รายจ่าย</h4>
+                      <div className="flex items-center gap-2 mt-1">
+                        <button
+                          onClick={() => setCashflowFilter('all')}
+                          className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                            cashflowFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          ทั้งหมด ({filteredExpenses.length})
+                        </button>
+                        <button
+                          onClick={() => setCashflowFilter('income')}
+                          className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                            cashflowFilter === 'income' ? 'bg-emerald-600 text-white' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                          }`}
+                        >
+                          รายรับ ({filteredExpenses.filter(e => e.type === 'income').length})
+                        </button>
+                        <button
+                          onClick={() => setCashflowFilter('expense')}
+                          className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                            cashflowFilter === 'expense' ? 'bg-rose-600 text-white' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'
+                          }`}
+                        >
+                          รายจ่าย ({filteredExpenses.filter(e => e.type !== 'income').length})
+                        </button>
+                      </div>
                     </div>
                     <button
                       onClick={() => setActiveTab('expenses')}
@@ -695,47 +874,72 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   </div>
 
                   <div className="overflow-y-auto max-h-64 divide-y divide-slate-100">
-                    {filteredExpenses.length === 0 ? (
-                      <p className="text-center text-xs text-slate-400 py-8">ไม่มีรายการรายจ่ายในช่วงเวลานี้</p>
+                    {filteredExpenses.filter(exp => {
+                      if (cashflowFilter === 'income') return exp.type === 'income';
+                      if (cashflowFilter === 'expense') return exp.type !== 'income';
+                      return true;
+                    }).length === 0 ? (
+                      <p className="text-center text-xs text-slate-400 py-8">ไม่มีรายการรายรับ-รายจ่ายในช่วงเวลานี้</p>
                     ) : (
-                      filteredExpenses.map((exp) => (
-                        <div key={exp.id} className="py-3 flex justify-between items-center text-xs">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-slate-800">{exp.title}</span>
-                              <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                                exp.status === 'paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
-                              }`}>
-                                {exp.status === 'paid' ? 'จ่ายแล้ว' : 'ค้างชำระ'}
-                              </span>
-                            </div>
-                            <span className="text-[11px] text-slate-400">
-                              {new Date(exp.timeMs).toLocaleString('th-TH')}
-                            </span>
-                          </div>
+                      filteredExpenses
+                        .filter(exp => {
+                          if (cashflowFilter === 'income') return exp.type === 'income';
+                          if (cashflowFilter === 'expense') return exp.type !== 'income';
+                          return true;
+                        })
+                        .map((exp) => {
+                          const isIncome = exp.type === 'income';
+                          return (
+                            <div key={exp.id} className="py-3 flex justify-between items-center text-xs">
+                              <div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                    isIncome ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+                                  }`}>
+                                    {isIncome ? 'รายรับ' : 'รายจ่าย'}
+                                  </span>
+                                  <span className="font-bold text-slate-800">{exp.title}</span>
+                                  {exp.category && (
+                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 text-slate-600">
+                                      {exp.category}
+                                    </span>
+                                  )}
+                                  {!isIncome && (
+                                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                      exp.status === 'paid' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                                    }`}>
+                                      {exp.status === 'paid' ? 'จ่ายแล้ว' : 'ค้างชำระ'}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-[11px] text-slate-400 block mt-0.5">
+                                  {new Date(exp.timeMs).toLocaleString('th-TH')}
+                                </span>
+                              </div>
 
-                          <div className="flex items-center gap-3">
-                            <span className="font-black text-rose-600 text-sm">
-                              -{exp.amount.toLocaleString()} ฿
-                            </span>
-                            {exp.status === 'pending' && (
-                              <button
-                                onClick={() => markExpensePaid(exp.id)}
-                                className="px-2.5 py-1 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-[11px] font-bold transition"
-                              >
-                                ชำระเงิน
-                              </button>
-                            )}
-                            <button
-                              onClick={() => deleteExpense(exp.id)}
-                              className="text-slate-400 hover:text-rose-500 p-1"
-                              title="ลบรายการ"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))
+                              <div className="flex items-center gap-3 shrink-0">
+                                <span className={`font-black text-sm ${isIncome ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                  {isIncome ? '+' : '-'}{exp.amount.toLocaleString()} ฿
+                                </span>
+                                {!isIncome && exp.status === 'pending' && (
+                                  <button
+                                    onClick={() => markExpensePaid(exp.id)}
+                                    className="px-2.5 py-1 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg text-[11px] font-bold transition cursor-pointer"
+                                  >
+                                    ชำระเงิน
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => deleteExpense(exp.id)}
+                                  className="text-slate-400 hover:text-rose-500 p-1 cursor-pointer"
+                                  title="ลบรายการ"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
                     )}
                   </div>
                 </div>
@@ -901,9 +1105,10 @@ export const AdminView: React.FC<AdminViewProps> = ({
                       <img 
                         src={item.image} 
                         alt={item.name}
+                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                         onError={(e) => {
-                          (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80';
+                          (e.target as HTMLImageElement).src = DEFAULT_FALLBACK_DISH_IMAGE;
                         }}
                       />
                       <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/60 text-white text-[10px]">
@@ -973,6 +1178,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
               expenses={expenses}
               orders={orders}
               menus={menus}
+              expenseCategories={expenseCategories}
+              onOpenCategoryManager={() => setIsCategoryModalOpen(true)}
             />
           )}
 
@@ -1043,14 +1250,61 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-500 mb-1">URL รูปภาพ</label>
+              <div className="space-y-2">
+                <label className="block text-xs font-bold text-slate-500">เลือกภาพอาหารจริง หรือระบุ URL รูปภาพ</label>
+
+                {/* Preview of selected/resolved image */}
+                <div className="flex items-center gap-3 p-2 bg-slate-50 border border-slate-200 rounded-xl">
+                  <img
+                    src={resolveMenuImage(menuFormName || 'เมนูอาหาร', menuFormImage)}
+                    alt={menuFormName || 'ตัวอย่างรูปเมนู'}
+                    referrerPolicy="no-referrer"
+                    className="w-16 h-12 rounded-lg object-cover shrink-0 border border-slate-200"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).src = DEFAULT_FALLBACK_DISH_IMAGE;
+                    }}
+                  />
+                  <div className="text-[11px] text-slate-500 leading-snug">
+                    <span className="font-bold text-slate-700 block">ตัวอย่างภาพที่จะแสดงในเมนู</span>
+                    <span>เลือกจากภาพด้านล่าง หรือปล่อยว่างเพื่อจับคู่ตามชื่อเมนูอัตโนมัติ</span>
+                  </div>
+                </div>
+
+                {/* Preset Authentic Dish Photos Strip */}
+                <div className="grid grid-cols-3 gap-1.5">
+                  {DISH_IMAGE_OPTIONS.map((opt) => {
+                    const isSelected = menuFormImage === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setMenuFormImage(opt.key)}
+                        className={`p-1 rounded-xl border text-left transition cursor-pointer ${
+                          isSelected
+                            ? 'border-orange-500 ring-2 ring-orange-500/30 bg-orange-50'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        <img
+                          src={opt.src}
+                          alt={opt.label}
+                          referrerPolicy="no-referrer"
+                          className="w-full aspect-4/3 object-cover rounded-lg"
+                        />
+                        <span className="block text-[10px] font-bold text-slate-700 truncate mt-1 px-0.5">
+                          {opt.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <input
-                  type="url"
-                  placeholder="https://..."
-                  value={menuFormImage}
+                  type="text"
+                  placeholder="หรือวาง URL รูปภาพเอง (https://...)"
+                  value={menuFormImage.startsWith('preset:') ? '' : menuFormImage}
                   onChange={(e) => setMenuFormImage(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500"
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500"
                 />
               </div>
 
@@ -1145,6 +1399,13 @@ export const AdminView: React.FC<AdminViewProps> = ({
           setIsQrModalOpen(false);
           window.location.href = `?mode=customer&table=${encodeURIComponent(table)}`;
         }}
+      />
+
+      {/* Expense Category Manager Modal */}
+      <ExpenseCategoryManagerModal
+        isOpen={isCategoryModalOpen}
+        onClose={() => setIsCategoryModalOpen(false)}
+        categories={expenseCategories}
       />
 
     </div>

@@ -1,0 +1,32 @@
+{
+  "id": "afterwork-back-office",
+  "name": "AFTERWORK หลังร้าน (ครัว & บัญชี)",
+  "short_name": "AW หลังร้าน",
+  "description": "แอปฝั่งหลังร้าน AFTERWORK สำหรับจอครัว KDS จัดการเมนู และบัญชีรายรับ-รายจ่าย",
+  "start_url": "./?app=back",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#0f172a",
+  "background_color": "#0f172a",
+  "icons": [
+    {
+      "src": "./pwa-back-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa-back-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa-back-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

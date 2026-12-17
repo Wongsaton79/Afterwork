@@ -10,6 +10,7 @@ import {
   writeBatch
 } from 'firebase/firestore';
 import { db, PATH_MENUS, DEFAULT_MENU_ITEMS, ensureAuth, getAuthenticImageForDishName } from './firebase';
+import { resolveMenuImage } from './dishImages';
 import { MenuItem } from '../types';
 
 export interface DuplicateGroup {
@@ -31,10 +32,14 @@ export const subscribeMenus = (
   const menusRef = collection(db, ...PATH_MENUS);
 
   return onSnapshot(menusRef, (snapshot) => {
-    const rawMenus: MenuItem[] = snapshot.docs.map(docSnap => ({
-      id: docSnap.id,
-      ...(docSnap.data() as Omit<MenuItem, 'id'>)
-    }));
+    const rawMenus: MenuItem[] = snapshot.docs.map(docSnap => {
+      const data = docSnap.data() as Omit<MenuItem, 'id'>;
+      return {
+        id: docSnap.id,
+        ...data,
+        image: resolveMenuImage(data.name, data.image)
+      };
+    });
 
     // Group by normalized name to identify duplicates
     const nameMap = new Map<string, MenuItem[]>();
@@ -262,13 +267,25 @@ export const updateExistingMenusWithAuthenticImages = async (): Promise<{ update
 
   for (const docSnap of snapshot.docs) {
     const data = docSnap.data() as MenuItem;
-    const matchedImage = getAuthenticImageForDishName(data.name);
-    if (data.image !== matchedImage) {
-      batch.update(doc(db, ...PATH_MENUS, docSnap.id), {
-        image: matchedImage,
-        updatedAt: serverTimestamp()
-      });
-      updatedCount++;
+    const currentImg = (data.image || '').trim();
+    const isCustomUrl =
+      currentImg.length > 0 &&
+      !currentImg.startsWith('preset:') &&
+      !currentImg.includes('images.unsplash.com') &&
+      !currentImg.includes('picsum.photos') &&
+      !currentImg.startsWith('/assets/') &&
+      !currentImg.startsWith('/Afterwork/assets/');
+
+    // Upgrade empty or legacy stock photos to our authentic dish preset key, preserving custom user URLs
+    if (!isCustomUrl) {
+      const matchedPreset = getAuthenticImageForDishName(data.name);
+      if (currentImg !== matchedPreset) {
+        batch.update(doc(db, ...PATH_MENUS, docSnap.id), {
+          image: matchedPreset,
+          updatedAt: serverTimestamp()
+        });
+        updatedCount++;
+      }
     }
   }
 

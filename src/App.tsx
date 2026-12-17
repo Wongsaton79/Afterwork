@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
-import { ViewMode, MenuItem, Order, Expense, AdminTab } from './types';
+import React, { useState, useEffect, useMemo } from 'react';
+import { AppMode, ViewMode, MenuItem, Order, Expense, AdminTab } from './types';
 import { subscribeMenus, DuplicateGroup, seedDefaultMenusSafely, updateExistingMenusWithAuthenticImages } from './lib/menuService';
 import { subscribeKitchenOrders, subscribeAdminOrders } from './lib/orderService';
 import { subscribeExpenses } from './lib/expenseService';
+import { syncPwaMetadataForAppMode } from './hooks/usePWAInstall';
 import { Navbar } from './components/Navbar';
 import { HomeView } from './components/HomeView';
 import { PosView } from './components/PosView';
@@ -10,11 +11,28 @@ import { KitchenView } from './components/KitchenView';
 import { AdminView } from './components/AdminView';
 import { ReceiptModal } from './components/ReceiptModal';
 import { CustomerOrderView } from './components/CustomerOrderView';
+import { TableQrModal } from './components/TableQrModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
+
+const getInitialAppMode = (): AppMode => {
+  if (typeof window === 'undefined') return 'all';
+  const appParam = new URLSearchParams(window.location.search).get('app');
+  if (appParam === 'front') return 'front';
+  if (appParam === 'back') return 'back';
+  return 'all';
+};
 
 export const App: React.FC = () => {
-  const [currentView, setCurrentView] = useState<ViewMode>('home');
+  const [appMode, setAppMode] = useState<AppMode>(getInitialAppMode);
+  const [currentView, setCurrentView] = useState<ViewMode>(() => {
+    const mode = getInitialAppMode();
+    if (mode === 'front') return 'pos';
+    if (mode === 'back') return 'kitchen';
+    return 'home';
+  });
   const [adminInitialTab, setAdminInitialTab] = useState<AdminTab>('dashboard');
-  
+  const [isNavQrOpen, setIsNavQrOpen] = useState(false);
+
   // Dedicated customer self-ordering mode (When customer scans table QR code)
   const [isCustomerMode, setIsCustomerMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -34,9 +52,16 @@ export const App: React.FC = () => {
   const [kitchenOrders, setKitchenOrders] = useState<Order[]>([]);
   const [adminOrders, setAdminOrders] = useState<Order[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
-  
+
   const [, setIsLoadingMenus] = useState(true);
   const [receiptOrder, setReceiptOrder] = useState<Order | null>(null);
+
+  // Sync PWA manifest, icons, theme-color, and title for Front vs Back app mode
+  useEffect(() => {
+    if (!isCustomerMode) {
+      syncPwaMetadataForAppMode(appMode);
+    }
+  }, [appMode, isCustomerMode]);
 
   // Initialize listeners
   useEffect(() => {
@@ -56,17 +81,17 @@ export const App: React.FC = () => {
       }
     });
 
-    // 2. Subscribe to Kitchen Active Orders (Selective query: ONLY active/cooking orders!)
+    // 2. Subscribe to Kitchen Active Orders
     const unsubKitchen = subscribeKitchenOrders((activeOrders) => {
       setKitchenOrders(activeOrders);
     });
 
-    // 3. Subscribe to Admin Orders (with limit)
+    // 3. Subscribe to Admin Orders
     const unsubAdminOrders = subscribeAdminOrders((orders) => {
       setAdminOrders(orders);
     });
 
-    // 4. Subscribe to Expenses
+    // 4. Subscribe to Expenses & Extra Incomes
     const unsubExpenses = subscribeExpenses((allExpenses) => {
       setExpenses(allExpenses);
     });
@@ -78,6 +103,31 @@ export const App: React.FC = () => {
       unsubExpenses();
     };
   }, []);
+
+  // Strictly count ONLY genuinely waiting or currently cooking orders (NEVER cancelled or completed!)
+  const realPendingKitchenCount = useMemo(() => {
+    return kitchenOrders.filter(o => o.status === 'active' || o.status === 'cooking').length;
+  }, [kitchenOrders]);
+
+  const handleSelectAppMode = (mode: AppMode) => {
+    setAppMode(mode);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (mode === 'all') {
+        url.searchParams.delete('app');
+      } else {
+        url.searchParams.set('app', mode);
+      }
+      window.history.replaceState({}, '', url.toString());
+    }
+    if (mode === 'front') {
+      setCurrentView('pos');
+    } else if (mode === 'back') {
+      setCurrentView('kitchen');
+    } else {
+      setCurrentView('home');
+    }
+  };
 
   const handleOpenDeduplicate = () => {
     setAdminInitialTab('deduplicate');
@@ -104,6 +154,7 @@ export const App: React.FC = () => {
           menus={menus}
           initialTable={customerTable}
         />
+        <OfflineIndicator />
       </div>
     );
   }
@@ -112,9 +163,12 @@ export const App: React.FC = () => {
     <div className="min-h-[100dvh] w-full max-w-full flex flex-col bg-slate-100 text-slate-900 font-sans overflow-x-hidden">
       {/* Global Navbar */}
       <Navbar
+        appMode={appMode}
         currentView={currentView}
         onSelectView={setCurrentView}
-        activeKitchenCount={kitchenOrders.length}
+        onSelectAppMode={handleSelectAppMode}
+        onOpenQrModal={() => setIsNavQrOpen(true)}
+        activeKitchenCount={realPendingKitchenCount}
         duplicateCount={duplicateGroups.length}
       />
 
@@ -122,12 +176,14 @@ export const App: React.FC = () => {
       <main className="flex-1 flex flex-col w-full max-w-full overflow-x-hidden">
         {currentView === 'home' && (
           <HomeView
+            appMode={appMode}
             onSelectView={(v) => {
               if (v === 'admin') setAdminInitialTab('dashboard');
               setCurrentView(v);
             }}
+            onSelectAppMode={handleSelectAppMode}
             menuCount={menus.length}
-            kitchenActiveCount={kitchenOrders.length}
+            kitchenActiveCount={realPendingKitchenCount}
             duplicateCount={duplicateGroups.length}
             onOpenDeduplicate={handleOpenDeduplicate}
           />
@@ -164,6 +220,19 @@ export const App: React.FC = () => {
         order={receiptOrder}
         onClose={() => setReceiptOrder(null)}
       />
+
+      {/* Front-of-House Quick Customer QR Modal */}
+      <TableQrModal
+        isOpen={isNavQrOpen}
+        onClose={() => setIsNavQrOpen(false)}
+        onOpenCustomerView={(table) => {
+          setIsNavQrOpen(false);
+          handleOpenCustomerTest(table);
+        }}
+      />
+
+      {/* PWA Offline Indicator */}
+      <OfflineIndicator />
     </div>
   );
 };

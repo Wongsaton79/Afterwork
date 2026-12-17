@@ -61,6 +61,31 @@ export const PRESET_EXPENSE_CATEGORIES = [
   'เบ็ดเตล็ด/ทั่วไป'
 ] as const;
 
+export const PRESET_INCOME_CATEGORIES = [
+  'เงินตั้งต้นเดือน',
+  'เงินลงทุน / เพิ่มทุน',
+  'เงินทอนตั้งต้น (ลิ้นชัก)',
+  'รายรับอื่นๆ',
+  'เงินคืน / ส่วนลดรับ'
+] as const;
+
+export const guessIncomeCategoryFromTitle = (title: string): string => {
+  const t = title.toLowerCase();
+  if (t.includes('ตั้งต้นเดือน') || t.includes('ยอดยกมา') || t.includes('ต้นเดือน')) {
+    return 'เงินตั้งต้นเดือน';
+  }
+  if (t.includes('ลงทุน') || t.includes('เพิ่มทุน') || t.includes('หุ้น') || t.includes('ทุน')) {
+    return 'เงินลงทุน / เพิ่มทุน';
+  }
+  if (t.includes('เงินทอน') || t.includes('ลิ้นชัก') || t.includes('เปิดร้าน')) {
+    return 'เงินทอนตั้งต้น (ลิ้นชัก)';
+  }
+  if (t.includes('คืน') || t.includes('ส่วนลด') || t.includes('เครม') || t.includes('เคลม')) {
+    return 'เงินคืน / ส่วนลดรับ';
+  }
+  return 'รายรับอื่นๆ';
+};
+
 export const CATEGORY_COLORS: Record<string, string> = {
   'วัตถุดิบสด (หมู/ไก่/เนื้อ)': '#ef4444',
   'วัตถุดิบอาหารทะเล (กุ้ง/หมึก/ปลา)': '#06b6d4',
@@ -73,6 +98,26 @@ export const CATEGORY_COLORS: Record<string, string> = {
   'อุปกรณ์/เครื่องใช้ในร้าน': '#64748b',
   'การตลาด/โปรโมชั่น': '#14b8a6',
   'เบ็ดเตล็ด/ทั่วไป': '#94a3b8'
+};
+
+const CUSTOM_CATEGORY_PALETTE = [
+  '#f97316',
+  '#0ea5e9',
+  '#22c55e',
+  '#a855f7',
+  '#e11d48',
+  '#eab308',
+  '#14b8a6',
+  '#6366f1',
+];
+
+export const getCategoryColor = (category: string): string => {
+  if (CATEGORY_COLORS[category]) return CATEGORY_COLORS[category];
+  let hash = 0;
+  for (let i = 0; i < category.length; i++) {
+    hash = (hash * 31 + category.charCodeAt(i)) >>> 0;
+  }
+  return CUSTOM_CATEGORY_PALETTE[hash % CUSTOM_CATEGORY_PALETTE.length];
 };
 
 /**
@@ -125,11 +170,13 @@ export const analyzeExpensesAndForecast = (
   const categoryTotals: Record<string, { total: number; count: number }> = {};
 
   let totalExpense = 0;
-  expenses.forEach(exp => {
-    // If expense has old 'ทั่วไป' or empty category, guess intelligently
-    const cat = (!exp.category || exp.category === 'ทั่วไป') 
-      ? guessCategoryFromTitle(exp.title) 
-      : exp.category;
+  expenses
+    .filter(exp => exp.type !== 'income')
+    .forEach(exp => {
+      // If expense has old 'ทั่วไป' or empty category, guess intelligently
+      const cat = (!exp.category || exp.category === 'ทั่วไป') 
+        ? guessCategoryFromTitle(exp.title) 
+        : exp.category;
     
     totalExpense += exp.amount;
     if (!categoryTotals[cat]) {
@@ -148,7 +195,7 @@ export const analyzeExpensesAndForecast = (
       totalAmount: total,
       percentage,
       count,
-      color: CATEGORY_COLORS[cat] || '#94a3b8'
+      color: getCategoryColor(cat)
     };
   }).sort((a, b) => b.totalAmount - a.totalAmount);
 

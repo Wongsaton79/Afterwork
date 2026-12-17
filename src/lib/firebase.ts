@@ -26,6 +26,7 @@ import {
   Firestore
 } from 'firebase/firestore';
 import { MenuItem, Order, Expense } from '../types';
+import { getPresetKeyForDishName } from './dishImages';
 
 export const firebaseConfig = {
   apiKey: "AIzaSyCcF_GpHAEwvn0TMXns2w5eym2EqfJ_No8",
@@ -44,54 +45,19 @@ export const PATH_MENUS = ['artifacts', APP_ID, 'public', 'data', 'menus'] as co
 export const PATH_ORDERS = ['artifacts', APP_ID, 'public', 'data', 'orders'] as const;
 export const PATH_EXPENSES = ['artifacts', APP_ID, 'public', 'data', 'expenses'] as const;
 
-// Curated authentic food images matching each Thai dish name
+// Maps each Thai dish name to its authentic generated food photo preset key
 export const getAuthenticImageForDishName = (name: string): string => {
-  const norm = (name || '').toLowerCase();
-  
-  // กุ้งแช่น้ำปลา
-  if (norm.includes('กุ้งแช่') || (norm.includes('กุ้ง') && norm.includes('น้ำปลา'))) {
-    if (norm.includes('ใหญ่')) {
-      return 'https://images.unsplash.com/photo-1565680018434-b513d5e5fd47?auto=format&fit=crop&w=800&q=80'; // Jumbo shrimp with spicy chili lime
-    }
-    return 'https://images.unsplash.com/photo-1559742811-822873691df8?auto=format&fit=crop&w=800&q=80'; // Fresh shrimp salad
-  }
-
-  // หมูมะนาว
-  if (norm.includes('หมูมะนาว') || (norm.includes('หมู') && norm.includes('มะนาว'))) {
-    if (norm.includes('ใหญ่')) {
-      return 'https://images.unsplash.com/photo-1562967914-608f82629710?auto=format&fit=crop&w=800&q=80'; // Large spicy pork salad
-    }
-    return 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=800&q=80'; // Sliced tender pork with lime chili
-  }
-
-  // ชุดรวมหมู+กุ้ง
-  if ((norm.includes('รวม') || norm.includes('ชุด')) && (norm.includes('หมู') || norm.includes('กุ้ง'))) {
-    return 'https://images.unsplash.com/photo-1539136788836-5699e78bfc75?auto=format&fit=crop&w=800&q=80'; // Combo spicy meat and seafood plate
-  }
-
-  // สุกี้แห้ง
-  if (norm.includes('สุกี้')) {
-    if (norm.includes('กุ้ง')) {
-      return 'https://images.unsplash.com/photo-1585032226651-759b368d7246?auto=format&fit=crop&w=800&q=80'; // Suki prawns stir-fry
-    }
-    if (norm.includes('หมู')) {
-      return 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&w=800&q=80'; // Suki pork stir-fry
-    }
-    return 'https://images.unsplash.com/photo-1617093727343-374698b1b08d?auto=format&fit=crop&w=800&q=80'; // Combo wok suki
-  }
-
-  // Fallback delicious Thai food photo
-  return 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80';
+  return getPresetKeyForDishName(name);
 };
 
-// Default starter menus from original code with authentic Thai food photography
+// Default starter menus with authentic generated Thai food photography
 export const DEFAULT_MENU_ITEMS: Omit<MenuItem, 'id'>[] = [
   { 
     name: 'กุ้งแช่น้ำปลา (ชุดเล็ก)', 
     price: 59, 
     cost: 25, 
     category: 'เมนูกุ้งแช่น้ำปลา', 
-    image: 'https://images.unsplash.com/photo-1559742811-822873691df8?auto=format&fit=crop&w=800&q=80', 
+    image: 'preset:kung_chae_nam_pla', 
     available: true 
   },
   { 
@@ -99,7 +65,7 @@ export const DEFAULT_MENU_ITEMS: Omit<MenuItem, 'id'>[] = [
     price: 100, 
     cost: 45, 
     category: 'เมนูกุ้งแช่น้ำปลา', 
-    image: 'https://images.unsplash.com/photo-1565680018434-b513d5e5fd47?auto=format&fit=crop&w=800&q=80', 
+    image: 'preset:kung_chae_nam_pla', 
     available: true 
   },
   { 
@@ -107,7 +73,7 @@ export const DEFAULT_MENU_ITEMS: Omit<MenuItem, 'id'>[] = [
     price: 59, 
     cost: 25, 
     category: 'เมนูหมูมะนาว', 
-    image: 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=800&q=80', 
+    image: 'preset:moo_manao', 
     available: true 
   },
   { 
@@ -115,7 +81,7 @@ export const DEFAULT_MENU_ITEMS: Omit<MenuItem, 'id'>[] = [
     price: 100, 
     cost: 45, 
     category: 'เมนูหมูมะนาว', 
-    image: 'https://images.unsplash.com/photo-1562967914-608f82629710?auto=format&fit=crop&w=800&q=80', 
+    image: 'preset:moo_manao', 
     available: true 
   },
   { 
@@ -123,7 +89,7 @@ export const DEFAULT_MENU_ITEMS: Omit<MenuItem, 'id'>[] = [
     price: 100, 
     cost: 50, 
     category: 'เมนูชุดรวม', 
-    image: 'https://images.unsplash.com/photo-1539136788836-5699e78bfc75?auto=format&fit=crop&w=800&q=80', 
+    image: 'preset:combo_moo_kung', 
     available: true 
   },
   { 
@@ -131,7 +97,7 @@ export const DEFAULT_MENU_ITEMS: Omit<MenuItem, 'id'>[] = [
     price: 40, 
     cost: 18, 
     category: 'เมนูสุกี้คั่วกระทะ', 
-    image: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&w=800&q=80', 
+    image: 'preset:suki_haeng_moo', 
     available: true 
   },
   { 
@@ -139,7 +105,7 @@ export const DEFAULT_MENU_ITEMS: Omit<MenuItem, 'id'>[] = [
     price: 50, 
     cost: 22, 
     category: 'เมนูสุกี้คั่วกระทะ', 
-    image: 'https://images.unsplash.com/photo-1585032226651-759b368d7246?auto=format&fit=crop&w=800&q=80', 
+    image: 'preset:suki_haeng_kung', 
     available: true 
   },
   { 
@@ -147,7 +113,7 @@ export const DEFAULT_MENU_ITEMS: Omit<MenuItem, 'id'>[] = [
     price: 60, 
     cost: 28, 
     category: 'เมนูสุกี้คั่วกระทะ', 
-    image: 'https://images.unsplash.com/photo-1617093727343-374698b1b08d?auto=format&fit=crop&w=800&q=80', 
+    image: 'preset:suki_haeng_ruam', 
     available: true 
   }
 ];

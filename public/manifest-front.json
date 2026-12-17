@@ -1,0 +1,32 @@
+{
+  "id": "afterwork-front-pos",
+  "name": "AFTERWORK หน้าร้าน (POS)",
+  "short_name": "AW หน้าร้าน",
+  "description": "แอปฝั่งหน้าร้าน AFTERWORK สำหรับรับออเดอร์ POS และสร้าง QR สั่งอาหารให้ลูกค้า",
+  "start_url": "./?app=front",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#f97316",
+  "background_color": "#fff7ed",
+  "icons": [
+    {
+      "src": "./pwa-front-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa-front-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa-front-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

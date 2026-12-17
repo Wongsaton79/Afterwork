@@ -18,17 +18,20 @@ export const subscribeExpenses = (
   const expensesRef = collection(db, ...PATH_EXPENSES);
 
   return onSnapshot(expensesRef, (snapshot) => {
-    const expenses: Expense[] = snapshot.docs.map(docSnap => {
-      const data = docSnap.data();
-      const timeMs = typeof data.timeMs === 'number' && !isNaN(data.timeMs) && data.timeMs > 0
-        ? data.timeMs
-        : (data.createdAt?.seconds ? data.createdAt.seconds * 1000 : (data.createdAt?.toDate ? data.createdAt.toDate().getTime() : Date.now()));
-      return {
-        id: docSnap.id,
-        ...data,
-        timeMs
-      } as Expense;
-    });
+    const expenses: Expense[] = snapshot.docs
+      .filter(docSnap => docSnap.id !== '__expense_categories_config__' && !docSnap.data()?.isConfig)
+      .map(docSnap => {
+        const data = docSnap.data();
+        const timeMs = typeof data.timeMs === 'number' && !isNaN(data.timeMs) && data.timeMs > 0
+          ? data.timeMs
+          : (data.createdAt?.seconds ? data.createdAt.seconds * 1000 : (data.createdAt?.toDate ? data.createdAt.toDate().getTime() : Date.now()));
+        return {
+          id: docSnap.id,
+          ...data,
+          type: data.type === 'income' ? 'income' : 'expense',
+          timeMs
+        } as Expense;
+      });
 
     expenses.sort((a, b) => b.timeMs - a.timeMs);
     onExpenses(expenses);
@@ -40,6 +43,7 @@ export const subscribeExpenses = (
 export const addExpense = async (data: {
   title: string;
   amount: number;
+  type?: 'expense' | 'income';
   category?: string;
   status: 'paid' | 'pending';
   notes?: string;
@@ -47,16 +51,19 @@ export const addExpense = async (data: {
   const user = await ensureAuth();
   const expensesRef = collection(db, ...PATH_EXPENSES);
   const nowMs = Date.now();
+  const entryType = data.type === 'income' ? 'income' : 'expense';
+  const entryStatus = entryType === 'income' ? 'paid' : data.status;
 
   const docSnap = await addDoc(expensesRef, {
     title: data.title.trim(),
     amount: Number(data.amount) || 0,
-    category: data.category || 'ทั่วไป',
-    status: data.status,
+    type: entryType,
+    category: data.category || (entryType === 'income' ? 'เงินตั้งต้นเดือน' : 'ทั่วไป'),
+    status: entryStatus,
     notes: data.notes || '',
     timeMs: nowMs,
     createdAt: serverTimestamp(),
-    paidAt: data.status === 'paid' ? serverTimestamp() : null,
+    paidAt: entryStatus === 'paid' ? serverTimestamp() : null,
     createdBy: user?.uid || 'admin'
   });
 

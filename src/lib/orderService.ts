@@ -56,15 +56,26 @@ export const subscribeKitchenOrders = (
   let prevOrderIds = new Set<string>();
 
   return onSnapshot(q, (snapshot) => {
-    const activeOrders: Order[] = snapshot.docs.map(docSnap => {
-      const data = docSnap.data();
-      const timeMs = getOrderTimeMs(data);
-      return {
-        id: docSnap.id,
-        ...data,
-        timeMs
-      } as Order;
-    });
+    const now = new Date();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
+    const activeOrders: Order[] = snapshot.docs
+      .map(docSnap => {
+        const data = docSnap.data();
+        const timeMs = getOrderTimeMs(data);
+        return {
+          id: docSnap.id,
+          ...data,
+          timeMs
+        } as Order;
+      })
+      .filter(order => {
+        // Keep all active/cooking/ready orders, and only show today's cancelled orders for kitchen awareness
+        if (order.status === 'cancelled') {
+          return order.timeMs >= startOfToday;
+        }
+        return true;
+      });
 
     // Sort by oldest first (FIFO - First In First Out)
     activeOrders.sort((a, b) => a.timeMs - b.timeMs);

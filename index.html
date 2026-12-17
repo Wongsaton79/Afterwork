@@ -3,9 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#f8fafc">
+  <meta name="theme-color" content="#f97316">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="AFTERWORK">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <title>AFTERWORK - Restaurant POS V.6</title>
   <meta name="description" content="ระบบจัดการร้านอาหาร คลังเมนู ครัว POS และวิเคราะห์บัญชีผลประกอบการแบบเรียลไทม์ เชื่อมต่อ Firebase และป้องกันเมนูซ้ำซ้อน">
   <meta property="og:title" content="AFTERWORK - Restaurant POS V.6">
@@ -16,6 +20,30 @@
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
 <body class="bg-[#f8fafc] text-slate-800 antialiased selection:bg-orange-500 selection:text-white">
+  <script>
+    (function () {
+      try {
+        var app = new URLSearchParams(window.location.search).get('app');
+        if (app === 'front' || app === 'back') {
+          var isFront = app === 'front';
+          var m = document.querySelector('link[rel="manifest"]');
+          if (!m) {
+            m = document.createElement('link');
+            m.rel = 'manifest';
+            document.head.appendChild(m);
+          }
+          m.href = isFront ? './manifest-front.json' : './manifest-back.json';
+          var ai = document.querySelector('link[rel="apple-touch-icon"]');
+          if (ai) ai.href = isFront ? './apple-touch-icon-front.png' : './apple-touch-icon-back.png';
+          var at = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+          if (at) at.content = isFront ? 'AW หน้าร้าน' : 'AW หลังร้าน';
+          var tc = document.querySelector('meta[name="theme-color"]');
+          if (tc) tc.content = isFront ? '#f97316' : '#0f172a';
+          document.title = isFront ? 'AFTERWORK หน้าร้าน (POS)' : 'AFTERWORK หลังร้าน (ครัว & บัญชี)';
+        }
+      } catch (e) {}
+    })();
+  </script>
   <div id="root"></div>
   <script type="module" src="/src/main.tsx"></script>
 </body>

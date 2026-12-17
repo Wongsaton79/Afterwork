@@ -22,6 +22,7 @@ import {
   ChefHat
 } from 'lucide-react';
 import { TableQrModal } from './TableQrModal';
+import { DEFAULT_FALLBACK_DISH_IMAGE } from '../lib/dishImages';
 
 interface PosViewProps {
   menus: MenuItem[];
@@ -289,8 +290,9 @@ export const PosView: React.FC<PosViewProps> = ({ menus, onOrderCreated, onOpenR
                         src={item.image}
                         alt={item.name}
                         loading="lazy"
+                        referrerPolicy="no-referrer"
                         onError={(e) => {
-                          (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80';
+                          (e.target as HTMLImageElement).src = DEFAULT_FALLBACK_DISH_IMAGE;
                         }}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />

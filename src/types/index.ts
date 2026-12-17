@@ -38,6 +38,7 @@ export interface Expense {
   id: string;
   title: string;
   amount: number;
+  type?: 'expense' | 'income';
   category?: string;
   status: 'paid' | 'pending';
   createdAt?: any;
@@ -47,6 +48,7 @@ export interface Expense {
   notes?: string;
 }
 
+export type AppMode = 'all' | 'front' | 'back';
 export type ViewMode = 'home' | 'pos' | 'customer' | 'kitchen' | 'admin' | 'history';
 export type AdminTab = 'dashboard' | 'orders' | 'menus' | 'expenses' | 'deduplicate';
 export type AdminFilter = 'today' | 'yesterday' | 'week' | 'month' | 'year' | 'all';
